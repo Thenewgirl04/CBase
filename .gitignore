@@ -1,0 +1,27 @@
+# Compiled executables and object files
+/main
+*.o
+*.out
+*.exe
+
+# Debugging symbols
+*.dSYM/
+
+# Build directories and CMake-generated files
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# VS Code settings
+.vscode/
+
+# macOS system files
+.DS_Store
+
+# Generated database storage
+/data/
+/test_db/
+*.log
