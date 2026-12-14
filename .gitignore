@@ -25,3 +25,5 @@ compile_commands.json
 /data/
 /test_db/
 *.log
+
+/tests/record_codec_tests
