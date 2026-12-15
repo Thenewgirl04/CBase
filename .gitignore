@@ -27,3 +27,5 @@ compile_commands.json
 *.log
 
 /tests/record_codec_tests
+/tests/index_keydir_tests
+
