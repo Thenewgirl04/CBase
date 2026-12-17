@@ -6,10 +6,10 @@
 #include <zlib.h>
 #include "codec/checksum.hpp"
 #include "codec/record_codec.hpp"
+#include "index/keydir.hpp"
 
 int main() 
 {
-
     return 0;
 }
 
