@@ -34,15 +34,18 @@ public:
         return m_index.erase(key) > 0;
     }
 
-    bool contains(const std::string& key) const{
+    bool contains(const std::string& key) const
+    {
         return m_index.contains(key);
     }
 
-    std::size_t size() const{
+    std::size_t size() const
+    {
         return m_index.size();
     }
 
-    void clear() {
+    void clear() 
+    {
         m_index.clear();
     }
 };
