@@ -84,6 +84,7 @@ namespace RecordCodec
         }
 
         return buffer;
+        
 
     }
 
