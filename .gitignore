@@ -28,4 +28,5 @@ compile_commands.json
 
 /tests/record_codec_tests
 /tests/index_keydir_tests
-
+/tests/segment_file_tests
+/tests/database_tests

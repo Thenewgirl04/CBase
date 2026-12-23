@@ -7,10 +7,11 @@
 #include "codec/checksum.hpp"
 #include "codec/record_codec.hpp"
 #include "index/keydir.hpp"
+#include "storage/segment_file.hpp"
+#include <cassert>
 
-int main() 
+int main()
 {
     return 0;
 }
-
 
