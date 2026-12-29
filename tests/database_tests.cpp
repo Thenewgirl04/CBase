@@ -376,6 +376,125 @@ void testRejectCorruptedRecord(const DatabaseConfig& config)
     // Corruption must not trigger automatic truncation
     assert(fs::file_size(path) == originalSize);
 }
+void testSegmentRotation(const DatabaseConfig& config)
+{
+    DatabaseConfig smallConfig{config};
+    smallConfig.maxSegmentSize = 34;
+
+    Database db{smallConfig};
+
+    // Each record occupies 17 bytes
+    db.put("a", "one");
+    db.put("b", "two");
+
+    auto directory = config.directory;
+
+    assert(fs::file_size(directory / "000000.log") == 34);
+    assert(!fs::exists(directory / "000001.log"));
+
+    // This should trigger rotation
+    db.put("c", "three");
+
+    assert(fs::exists(directory / "000001.log"));
+
+    assert(db.get("a").value() == "one");
+    assert(db.get("b").value() == "two");
+    assert(db.get("c").value() == "three");
+}
+
+void testReplayMultipleSegments(const DatabaseConfig& config)
+{
+    DatabaseConfig smallConfig{config};
+    smallConfig.maxSegmentSize = 20;
+
+    {
+        Database db{smallConfig};
+
+        db.put("a", "one");
+        db.put("b", "two");
+        db.put("a", "new");
+        assert(db.remove("b"));
+    }
+
+    {
+        Database db{smallConfig};
+
+        assert(db.get("a").value() == "new");
+        assert(!db.get("b").has_value());
+
+        db.put("c", "three");
+    }
+
+    {
+        Database db{smallConfig};
+
+        assert(db.get("a").value() == "new");
+        assert(db.get("c").value() == "three");
+        assert(!db.get("b").has_value());
+    }
+}
+
+void testOversizedSegmentRecord(const DatabaseConfig& config)
+{
+    DatabaseConfig smallConfig{config};
+    smallConfig.maxSegmentSize = 16;
+
+    Database db{smallConfig};
+
+    db.put("abc", "hello");
+
+    assert(!fs::exists(config.directory / "000001.log"));
+
+    db.put("a", "x");
+
+    assert(fs::exists(config.directory / "000001.log"));
+
+    assert(db.get("abc").value() == "hello");
+    assert(db.get("a").value() == "x");
+}
+
+void testRejectIncompleteInactiveSegment(
+    const DatabaseConfig& config)
+{
+    DatabaseConfig smallConfig{config};
+    smallConfig.maxSegmentSize = 20;
+
+    {
+        Database db{smallConfig};
+
+        db.put("a", "one");
+        db.put("b", "two");
+    }
+
+    auto path = config.directory / "000000.log";
+
+    {
+        SegmentFile segment{path};
+
+        std::vector<std::byte> incomplete{
+            std::byte{0x01}
+        };
+
+        segment.append(incomplete);
+        segment.sync();
+    }
+
+    auto originalSize = fs::file_size(path);
+    bool threw{false};
+
+    try
+    {
+        Database db{smallConfig};
+    }
+    catch (const std::runtime_error&)
+    {
+        threw = true;
+    }
+
+    assert(threw);
+    assert(fs::file_size(path) == originalSize);
+}
+
 
 
 int main()
@@ -398,7 +517,11 @@ int main()
     runReplayTest("testRecoverPartialHeader", testRecoverPartialHeader);
     runReplayTest("testRecoverPartialBody", testRecoverPartialBody);
     runReplayTest("testRejectCorruptedRecord", testRejectCorruptedRecord);
-    
+    runReplayTest("testSegmentRotation", testSegmentRotation);
+    runReplayTest("testReplayMultipleSegments", testReplayMultipleSegments);
+    runReplayTest("testOversizedSegmentRecord", testOversizedSegmentRecord);
+    runReplayTest("testRejectIncompleteInactiveSegment",testRejectIncompleteInactiveSegment);
+
     std::cout << "\nAll Database tests passed!\n";
 
     return 0;
