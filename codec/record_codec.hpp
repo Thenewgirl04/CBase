@@ -84,7 +84,7 @@ namespace RecordCodec
         }
 
         return buffer;
-        
+
 
     }
 
@@ -120,7 +120,7 @@ namespace RecordCodec
     {
         if (buffer.size() < RECORD_HEADER_SIZE)
         {
-            throw std::runtime_error("Incompletet record header");
+            throw std::runtime_error("Incomplete record header");
         }
 
         RecordHeader header{};
@@ -176,4 +176,23 @@ namespace RecordCodec
         return Record{header.type, key, value};
 
     }
+
+    static std::uint32_t getRecordSize(
+        std::span<const std::byte> header)
+        {
+
+        if (header.size() != RECORD_HEADER_SIZE) {
+            throw std::runtime_error("Wrong header size");
+        }
+        std::uint32_t keySize = decodeUint32(header, 5);
+        std::uint32_t valueSize = decodeUint32(header, 9);
+        if (keySize == 0 ||
+        keySize > MAX_KEY_SIZE ||
+        valueSize > MAX_VALUE_SIZE)
+        {
+            throw std::runtime_error("Invalid record size");
+        }
+
+        return RECORD_HEADER_SIZE + keySize + valueSize;
+        }
 }

@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <span>
 
+
 class SegmentFile
 {
 private:
@@ -128,6 +129,27 @@ public:
 
         return buffer;
     }
+
+    void truncate(std::uint64_t newSize)
+    {
+        if (newSize > size()) {
+                throw std::runtime_error(
+                "Cannot truncate beyond current file size"
+            );
+        }
+
+        while (::ftruncate(m_fd, static_cast<off_t>(newSize)) == -1){
+        if (errno = EINTR) {
+            continue;
+        }
+            throw std::system_error(
+                errno,
+                std::generic_category(),
+                "Failed to truncate file"
+            );
+        }
+    }
+    
     void sync()
     {
         while (::fsync(m_fd) == -1) 

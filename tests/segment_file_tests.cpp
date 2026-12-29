@@ -235,6 +235,87 @@ void testInvalidPath(const fs::path& directory)
     std::cout << "[PASS] testInvalidPath\n";
 }
 
+void testTruncate()
+{
+    std::string pattern{
+        (std::filesystem::temp_directory_path() /
+         "cbase-truncate-XXXXXX").string()
+    };
+
+    if (::mkdtemp(pattern.data()) == nullptr)
+    {
+        throw std::runtime_error(
+            "Failed to create test directory"
+        );
+    }
+
+    std::filesystem::path directory{pattern};
+    auto path = directory / "test.log";
+
+    {
+        SegmentFile segment{path};
+
+        std::vector<std::byte> data{
+            std::byte{1},
+            std::byte{2},
+            std::byte{3},
+            std::byte{4},
+            std::byte{5}
+        };
+
+        segment.append(data);
+
+        // Test shrinking
+        segment.truncate(3);
+        assert(segment.size() == 3);
+
+        // Verify that the remaining bytes are preserved
+        std::vector<std::byte> expected{
+            std::byte{1},
+            std::byte{2},
+            std::byte{3}
+        };
+
+        assert(segment.read(0, 3) == expected);
+
+        // Test appending after truncation
+        std::vector<std::byte> newData{
+            std::byte{6},
+            std::byte{7}
+        };
+
+        std::uint64_t offset{segment.append(newData)};
+
+        assert(offset == 3);
+        assert(segment.size() == 5);
+        assert(segment.read(3, 2) == newData);
+
+        // Test rejecting extension
+        bool threw{false};
+
+        try
+        {
+            segment.truncate(10);
+        }
+        catch (const std::runtime_error&)
+        {
+            threw = true;
+        }
+
+        assert(threw);
+        assert(segment.size() == 5);
+
+        // Test truncating to zero
+        segment.truncate(0);
+        assert(segment.size() == 0);
+    }
+
+    std::filesystem::remove_all(directory);
+
+    std::cout << "[PASS] testTruncate\n";
+}
+
+
 int main()
 {
     std::string pattern{
@@ -264,6 +345,7 @@ int main()
     testEmptyRead(directory);
     testPersistence(directory);
     testInvalidPath(directory);
+    testTruncate();
 
     fs::remove_all(directory);
 

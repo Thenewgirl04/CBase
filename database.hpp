@@ -17,18 +17,57 @@ class Database{
         const std::filesystem::path& directory)
         {
             std::filesystem::create_directories(directory);
-            if (!std::filesystem::is_empty(directory))
+            std::filesystem::path segmentPath{
+            directory / "000000.log"
+            };
+            if (!std::filesystem::is_empty(directory) &&
+                !std::filesystem::exists(segmentPath))
             {
-                throw std::runtime_error("Database directory is not empty");
+                throw std::runtime_error(
+                    "Database directory does not contain expected segment"
+                );
             }
-            return directory / "000000.log";
+
+            return segmentPath;
+        }
+    
+        void replayLog()
+        {
+            std::uint64_t offset{0};
+            std::uint64_t fileSize{m_activeSegment.size()};
+
+            while (offset < fileSize) {
+                if (fileSize - offset < RECORD_HEADER_SIZE) {
+                    m_activeSegment.truncate(offset);
+                    m_activeSegment.sync();
+                    break;
+                }
+
+                std::vector<std::byte> header = m_activeSegment.read(offset,RECORD_HEADER_SIZE);
+                std::uint32_t recordSize = RecordCodec::getRecordSize(header);
+                if (fileSize - offset < recordSize) {
+                    m_activeSegment.truncate(offset);
+                    m_activeSegment.sync();
+                    break;
+                }
+                std::vector<std::byte> encodedRecord = m_activeSegment.read(offset,recordSize);
+                Record decodedRecord = RecordCodec::decode(encodedRecord);
+                if (decodedRecord.type == RecordType::PUT){
+                    RecordLocation recordLocation{offset, m_activeSegmentId, recordSize};
+                    m_keydir.upsert(decodedRecord.key, recordLocation);
+                } else if (decodedRecord.type == RecordType::DELETE){
+                    m_keydir.remove(decodedRecord.key);
+                }
+                offset += recordSize;
+            }
         }
 
     public:
         explicit Database(const DatabaseConfig& config)
             :m_config{config},
             m_activeSegment{prepareSegmentPath(m_config.directory)}
-        {         
+        {
+            replayLog();
         }
 
         void put(const std::string& key,
