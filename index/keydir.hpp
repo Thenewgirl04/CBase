@@ -16,7 +16,7 @@ public:
                 const RecordLocation& location)
     {
         m_index.insert_or_assign(key, location);
-    };
+    }
 
     std::optional<RecordLocation> get(const std::string& key) const 
     {
@@ -42,6 +42,17 @@ public:
     std::size_t size() const
     {
         return m_index.size();
+    }
+
+    const std::unordered_map<std::string, RecordLocation>&
+    entries() const
+    {
+        return m_index;
+    }
+
+    void swap(KeyDir& other) noexcept
+    {
+        m_index.swap(other.m_index);
     }
 
     void clear() 

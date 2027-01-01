@@ -495,6 +495,145 @@ void testRejectIncompleteInactiveSegment(
     assert(fs::file_size(path) == originalSize);
 }
 
+std::uint64_t totalLogBytes(const fs::path& directory)
+{
+    std::uint64_t total{0};
+
+    for (const auto& entry : fs::directory_iterator(directory))
+    {
+        if (entry.is_regular_file() &&
+            entry.path().extension() == ".log")
+        {
+            total += entry.file_size();
+        }
+    }
+
+    return total;
+}
+
+void testCompaction(const DatabaseConfig& config)
+{
+    DatabaseConfig smallConfig{config};
+    smallConfig.maxSegmentSize = 20;
+
+    {
+        Database db{smallConfig};
+
+        db.put("a", "one");
+        db.put("b", "two");
+        db.put("a", "new");
+        assert(db.remove("b"));
+
+        db.put("c", "three");
+        db.put("d", "four");
+
+        auto before = totalLogBytes(config.directory);
+
+        db.compact();
+
+        auto after = totalLogBytes(config.directory);
+
+        assert(after < before);
+
+        assert(!fs::exists(
+            config.directory / "000000.log"
+        ));
+
+        assert(db.get("a").value() == "new");
+        assert(db.get("c").value() == "three");
+        assert(db.get("d").value() == "four");
+        assert(!db.get("b").has_value());
+
+        db.put("e", "five");
+
+        std::cout << "Before compaction: "
+                  << before << " bytes\n";
+
+        std::cout << "After compaction: "
+                  << after << " bytes\n";
+    }
+
+    {
+        Database db{smallConfig};
+
+        assert(db.get("a").value() == "new");
+        assert(db.get("c").value() == "three");
+        assert(db.get("d").value() == "four");
+        assert(db.get("e").value() == "five");
+        assert(!db.get("b").has_value());
+    }
+}
+
+void testCompactionAllDeleted(const DatabaseConfig& config)
+{
+    {
+        Database db{config};
+
+        db.put("a", "one");
+        db.put("b", "two");
+
+        assert(db.remove("a"));
+        assert(db.remove("b"));
+
+        db.compact();
+
+        assert(totalLogBytes(config.directory) == 0);
+        assert(!db.get("a").has_value());
+        assert(!db.get("b").has_value());
+    }
+
+    {
+        Database db{config};
+
+        assert(!db.get("a").has_value());
+        assert(!db.get("b").has_value());
+
+        db.put("c", "three");
+
+        assert(db.get("c").value() == "three");
+    }
+}
+
+void testRepeatedCompaction(const DatabaseConfig& config)
+{
+    {
+        Database db{config};
+
+        db.put("name", "Theresa");
+        db.put("name", "Chinwendu");
+
+        db.compact();
+
+        auto size = totalLogBytes(config.directory);
+
+        db.compact();
+
+        assert(totalLogBytes(config.directory) == size);
+        assert(db.get("name").value() == "Chinwendu");
+    }
+
+    {
+        Database db{config};
+
+        assert(db.get("name").value() == "Chinwendu");
+    }
+}
+
+void testEmptyCompaction(const DatabaseConfig& config)
+{
+    Database db{config};
+
+    db.compact();
+
+    assert(totalLogBytes(config.directory) == 0);
+
+    db.put("name", "Theresa");
+
+    assert(db.get("name").value() == "Theresa");
+}
+
+
+
 
 
 int main()
@@ -521,6 +660,10 @@ int main()
     runReplayTest("testReplayMultipleSegments", testReplayMultipleSegments);
     runReplayTest("testOversizedSegmentRecord", testOversizedSegmentRecord);
     runReplayTest("testRejectIncompleteInactiveSegment",testRejectIncompleteInactiveSegment);
+    runReplayTest("testCompaction", testCompaction);
+    runReplayTest("testCompactionAllDeleted", testCompactionAllDeleted);
+    runReplayTest("testRepeatedCompaction", testRepeatedCompaction);
+    runReplayTest("testEmptyCompaction", testEmptyCompaction);
 
     std::cout << "\nAll Database tests passed!\n";
 

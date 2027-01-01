@@ -139,7 +139,7 @@ public:
         }
 
         while (::ftruncate(m_fd, static_cast<off_t>(newSize)) == -1){
-        if (errno = EINTR) {
+        if (errno == EINTR) {
             continue;
         }
             throw std::system_error(
@@ -149,7 +149,7 @@ public:
             );
         }
     }
-    
+
     void sync()
     {
         while (::fsync(m_fd) == -1) 

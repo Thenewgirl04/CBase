@@ -8,6 +8,11 @@
 #include <map>
 #include <charconv>
 #include <limits>
+#include <vector>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+#include <system_error>
 
 class Database{
     private:
@@ -15,6 +20,7 @@ class Database{
         KeyDir m_keydir;
         std::uint32_t m_activeSegmentId{0};
         std::map<std::uint32_t, SegmentFile> m_segments;
+        bool m_compactionFailed{false};
 
         std::filesystem::path segmentPath(
             std::uint32_t segmentId) const
@@ -174,6 +180,55 @@ class Database{
             }
         }
 
+        void syncDatabaseDirectory()
+        {
+            int fd{
+                ::open(
+                    m_config.directory.c_str(),
+                    O_RDONLY | O_DIRECTORY | O_CLOEXEC
+                )
+            };
+
+            if (fd == -1)
+            {
+                throw std::system_error(
+                    errno,
+                    std::generic_category(),
+                    "Failed to open database directory"
+                );
+            }
+
+            while (::fsync(fd) == -1)
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+
+                int error{errno};
+
+                ::close(fd);
+
+                throw std::system_error(
+                    error,
+                    std::generic_category(),
+                    "Failed to sync database directory"
+                );
+            }
+
+            ::close(fd);
+        }
+        
+        void ensureUsable() const
+        {
+            if (m_compactionFailed)
+            {
+                throw std::runtime_error(
+                    "Compaction failed. Reopen the database."
+                );
+            }
+        }
+
     public:
         explicit Database(const DatabaseConfig& config)
             :m_config{config}
@@ -185,6 +240,7 @@ class Database{
         void put(const std::string& key,
                 const std::string& value)
         {
+            ensureUsable();
             Record record{RecordType::PUT, key, value};
 
             auto encoded = RecordCodec::encode(record);
@@ -205,6 +261,7 @@ class Database{
         std::optional<std::string> get(
             const std::string& key) const
             {
+                ensureUsable();
                 std::optional<RecordLocation> keyLocation = m_keydir.get(key);
                 if (!keyLocation) 
                 {
@@ -225,6 +282,7 @@ class Database{
         
         bool remove(const std::string& key)
         {
+            ensureUsable();
             if (!m_keydir.contains(key)){
                 return false;
             }
@@ -239,5 +297,91 @@ class Database{
             }
             m_keydir.remove(key);
             return true;
+        }
+        void compact()
+        {
+            ensureUsable();
+
+         
+            if (m_segments.size() == 1 &&
+                activeSegment().size() == 0)
+            {
+                return;
+            }
+
+            try
+            {
+
+                std::vector<std::uint32_t> oldSegmentIds;
+
+                for (const auto& [id, segment] : m_segments)
+                {
+                    oldSegmentIds.push_back(id);
+                }
+
+                KeyDir newKeyDir;
+
+                rotateSegment();
+
+                for (const auto& [key, location] : m_keydir.entries())
+                {
+                    const SegmentFile& sourceSegment =
+                        m_segments.at(location.segmentId);
+
+                    std::vector<std::byte> encoded =
+                        sourceSegment.read(
+                            location.offset,
+                            location.recordSize
+                        );
+
+                    Record decoded = RecordCodec::decode(encoded);
+
+                    if (decoded.type != RecordType::PUT ||
+                        decoded.key != key)
+                    {
+                        throw std::runtime_error(
+                            "Invalid live record during compaction"
+                        );
+                    }
+
+                    rotateIfNeeded(encoded.size());
+
+                    std::uint64_t offset{
+                        activeSegment().append(encoded)
+                    };
+
+                    RecordLocation newLocation{
+                        offset,
+                        m_activeSegmentId,
+                        static_cast<std::uint32_t>(encoded.size())
+                    };
+
+                    newKeyDir.upsert(key, newLocation);
+                }
+
+                activeSegment().sync();
+                syncDatabaseDirectory();
+
+                m_keydir.swap(newKeyDir);
+
+                for (std::uint32_t id : oldSegmentIds)
+                {
+                    if (!std::filesystem::remove(segmentPath(id)))
+                    {
+                        throw std::runtime_error(
+                            "Failed to remove obsolete segment"
+                        );
+                    }
+
+                    m_segments.erase(id);
+
+                    syncDatabaseDirectory();
+                }
+            }
+            catch (...)
+            {
+                m_compactionFailed = true;
+                throw;
+            }
         }
 };
